@@ -64,10 +64,7 @@ export class FancyReporter extends BasicReporter {
   }
 
   formatType(logObj: LogObject, isBadge: boolean, opts: FormatOptions) {
-    const typeColor =
-      (TYPE_COLOR_MAP as any)[logObj.type] ||
-      (LEVEL_COLOR_MAP as any)[logObj.level] ||
-      "gray";
+    const typeColor = getTypeColor(logObj) || "gray";
 
     if (isBadge) {
       return getBgColor(typeColor)(
@@ -110,8 +107,17 @@ export class FancyReporter extends BasicReporter {
 
     const tag = logObj.tag ? colors.gray(logObj.tag) : "";
 
+    const colorizeMessage = getMessageColorizer(logObj, opts);
+    // Keep the styling of stack traces
+    const hasError = logObj.args.some(
+      (arg) => arg && typeof arg.stack === "string",
+    );
+
     let line;
-    const left = this.filterAndJoin([type, characterFormat(message)]);
+    const left = this.filterAndJoin([
+      type,
+      colorizeMessage(characterFormat(message)),
+    ]);
     const right = this.filterAndJoin(opts.columns ? [tag, coloredDate] : [tag]);
     const space =
       (opts.columns || 0) - stringWidth(left) - stringWidth(right) - 2;
@@ -121,9 +127,10 @@ export class FancyReporter extends BasicReporter {
         ? left + " ".repeat(space) + right
         : (right ? `${colors.gray(`[${right}]`)} ` : "") + left;
 
-    line += characterFormat(
+    const rest = characterFormat(
       additional.length > 0 ? "\n" + additional.join("\n") : "",
     );
+    line += hasError ? rest : colorizeMessage(rest);
 
     if (logObj.type === "trace") {
       const _err = new Error("Trace: " + logObj.message);
@@ -142,6 +149,24 @@ function characterFormat(str: string) {
       // underline underscores
       .replace(/\s+_([^_]+)_\s+/gm, (_, m) => ` ${colors.underline(m)} `)
   );
+}
+
+function getTypeColor(logObj: LogObject): string | undefined {
+  return (
+    (TYPE_COLOR_MAP as any)[logObj.type] ||
+    (LEVEL_COLOR_MAP as any)[logObj.level]
+  );
+}
+
+function getMessageColorizer(
+  logObj: LogObject,
+  { colorizeMessage }: FormatOptions,
+): (text: string) => string {
+  const enabled = Array.isArray(colorizeMessage)
+    ? colorizeMessage.includes(logObj.type)
+    : colorizeMessage;
+  const typeColor = enabled && getTypeColor(logObj);
+  return typeColor ? getColor(typeColor) : (text) => text;
 }
 
 function getColor(color = "white") {
